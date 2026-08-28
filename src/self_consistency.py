@@ -1,64 +1,302 @@
-import ollama
-from sentence_transformers import SentenceTransformer
-from sklearn.metrics.pairwise import cosine_similarity
+# ============================================================
+# TRUTHGUARD - SELF CONSISTENCY VERIFICATION
+# ============================================================
+
+import re
 
 
-# Load embedding model
-embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
+# ============================================================
+# TEXT NORMALIZATION
+# ============================================================
 
+def normalize_text(text):
 
-def generate_answer(question):
+    if not text:
+        return ""
 
-    response = ollama.chat(
-        model="llama3:8b",
-        messages=[
-            {
-                "role": "user",
-                "content": f"Answer this question in one short sentence: {question}"
-            }
-        ]
+    text = str(text).lower()
+
+    text = re.sub(
+        r"[^a-z0-9\s]",
+        " ",
+        text
     )
 
-    return response["message"]["content"]
-
-
-def calculate_consistency(answer1, answer2):
-
-    embeddings = embedding_model.encode(
-        [answer1, answer2]
+    text = re.sub(
+        r"\s+",
+        " ",
+        text
     )
 
-    score = cosine_similarity(
-        [embeddings[0]],
-        [embeddings[1]]
-    )[0][0]
+    return text.strip()
 
-    return float(score)
 
+# ============================================================
+# TOKEN EXTRACTION
+# ============================================================
+
+def get_tokens(text):
+
+    normalized = normalize_text(text)
+
+    if not normalized:
+        return set()
+
+    stop_words = {
+        "the",
+        "a",
+        "an",
+        "is",
+        "are",
+        "was",
+        "were",
+        "of",
+        "in",
+        "on",
+        "to",
+        "for",
+        "and",
+        "or",
+        "with",
+        "from",
+        "based",
+        "provided",
+        "provide",
+        "evidence",
+        "answer",
+        "according",
+        "current"
+    }
+
+    return {
+        word
+        for word in normalized.split()
+        if len(word) > 2
+        and word not in stop_words
+    }
+
+
+# ============================================================
+# JACCARD SIMILARITY
+# ============================================================
+
+def jaccard_similarity(
+    response_a,
+    response_b
+):
+
+    tokens_a = get_tokens(
+        response_a
+    )
+
+    tokens_b = get_tokens(
+        response_b
+    )
+
+    if not tokens_a or not tokens_b:
+        return 0.0
+
+    intersection = tokens_a.intersection(
+        tokens_b
+    )
+
+    union = tokens_a.union(
+        tokens_b
+    )
+
+    if not union:
+        return 0.0
+
+    return (
+        len(intersection)
+        /
+        len(union)
+    )
+
+
+# ============================================================
+# PAIRWISE CONSISTENCY
+# ============================================================
+
+def calculate_pairwise_consistency(
+    responses
+):
+
+    if not responses:
+        return 0.0
+
+    if len(responses) == 1:
+        return 1.0
+
+    scores = []
+
+    print()
+    print(
+        "Pairwise response comparison:"
+    )
+
+    for i in range(
+        len(responses)
+    ):
+
+        for j in range(
+            i + 1,
+            len(responses)
+        ):
+
+            score = jaccard_similarity(
+                responses[i],
+                responses[j]
+            )
+
+            scores.append(
+                score
+            )
+
+            print(
+                f"Response {i + 1} "
+                f"vs Response {j + 1}: "
+                f"{score:.4f}"
+            )
+
+    if not scores:
+        return 0.0
+
+    return (
+        sum(scores)
+        /
+        len(scores)
+    )
+
+
+# ============================================================
+# FINAL SELF-CONSISTENCY
+# ============================================================
+
+def calculate_self_consistency(
+    responses
+):
+
+    if not responses:
+        return 0.0
+
+    if len(responses) == 1:
+        return 1.0
+
+    pairwise_score = (
+        calculate_pairwise_consistency(
+            responses
+        )
+    )
+
+    return round(
+        max(
+            0.0,
+            min(
+                1.0,
+                pairwise_score
+            )
+        ),
+        4
+    )
+
+
+# ============================================================
+# REPORT
+# ============================================================
+
+def print_self_consistency_report(
+    responses
+):
+
+    print()
+    print(
+        "=========================================="
+    )
+
+    print(
+        "TRUTHGUARD SELF-CONSISTENCY"
+    )
+
+    print(
+        "=========================================="
+    )
+
+    print(
+        "Generated responses:",
+        len(responses)
+    )
+
+    for index, response in enumerate(
+        responses,
+        start=1
+    ):
+
+        print()
+        print(
+            f"Response {index}:"
+        )
+
+        print(
+            response
+        )
+
+    score = calculate_self_consistency(
+        responses
+    )
+
+    print()
+    print(
+        "=========================================="
+    )
+
+    print(
+        "SELF-CONSISTENCY SCORE"
+    )
+
+    print(
+        "=========================================="
+    )
+
+    print(
+        f"Self-Consistency : {score:.4f}"
+    )
+
+    print(
+        f"Self-Consistency : {score * 100:.2f}%"
+    )
+
+
+# ============================================================
+# DIRECT TEST
+# ============================================================
 
 if __name__ == "__main__":
 
-    question = input("Enter your question: ")
+    test_responses = [
 
-    print("\nGenerating answer 1...")
+        """
+        Based on the evidence provided,
+        the answer is:
 
-    answer1 = generate_answer(question)
+        Narendra Modi is the Prime Minister
+        of India.
+        """,
 
-    print("Answer 1:")
-    print(answer1)
+        """
+        Based on the evidence provided,
+        the current prime minister of India
+        is Narendra Modi.
+        """,
 
-    print("\nGenerating answer 2...")
+        """
+        Based on the provided evidence,
+        the current prime minister of India is:
 
-    answer2 = generate_answer(question)
+        Narendra Modi.
+        """
+    ]
 
-    print("Answer 2:")
-    print(answer2)
-
-    score = calculate_consistency(
-        answer1,
-        answer2
+    print_self_consistency_report(
+        test_responses
     )
-
-    print("\nSelf-Consistency Score:")
-    print("=======================")
-    print(f"{score:.4f}")

@@ -94,7 +94,7 @@ def detect_negation(answer):
 
     text = normalize(answer)
 
-    negation_words = [
+    negation_patterns = [
         "not",
         "never",
         "no",
@@ -107,7 +107,7 @@ def detect_negation(answer):
         "don't"
     ]
 
-    for word in negation_words:
+    for word in negation_patterns:
 
         if word in text:
             return 1
@@ -430,38 +430,23 @@ def calculate_tps(
     semantic_similarity
 ):
 
-    # --------------------------------------------------------
-    # SUPPORTED
-    # --------------------------------------------------------
-
     if relation == "SUPPORTED":
 
-        # Use the strongest support signal.
-        #
-        # This prevents a low NLI score from dragging
-        # down a strong semantic-support result.
-
+        # For supported answers, use the strongest
+        # available support signal.
         tps = max(
             entailment,
             semantic_similarity
         ) * 100
 
-
-    # --------------------------------------------------------
-    # CONTRADICTED
-    # --------------------------------------------------------
-
     elif relation == "CONTRADICTED":
 
         tps = contradiction * 100
 
-
-    # --------------------------------------------------------
-    # INSUFFICIENT
-    # --------------------------------------------------------
-
     else:
 
+        # TPS here represents confidence in the
+        # evidence being insufficient/neutral.
         tps = neutral * 100
 
 
@@ -520,18 +505,27 @@ def verify(
     )
 
 
-    # --------------------------------------------------------
-    # SEMANTIC SUPPORT
-    # --------------------------------------------------------
+    # ========================================================
+    # SUPPORT SIGNALS
+    # ========================================================
+
+    # A semantic similarity of 0.72+ can indicate
+    # strong paraphrase-level support when there is
+    # no significant contradiction.
 
     semantic_support = (
-        semantic_similarity >= 0.80
+        semantic_similarity >= 0.72
+        and contradiction < 0.20
     )
 
 
     # ========================================================
     # DECISION PRIORITY
     # ========================================================
+
+    # --------------------------------------------------------
+    # 1. EXPLICIT CONTRADICTION ALWAYS WINS
+    # --------------------------------------------------------
 
     if direct_conflict == 1:
 
@@ -543,6 +537,10 @@ def verify(
         relation = "CONTRADICTED"
 
 
+    # --------------------------------------------------------
+    # 2. VERY STRONG NLI CONTRADICTION
+    # --------------------------------------------------------
+
     elif (
         contradiction >= 0.90
         and contradiction > entailment
@@ -550,6 +548,10 @@ def verify(
 
         relation = "CONTRADICTED"
 
+
+    # --------------------------------------------------------
+    # 3. STRONG NLI ENTAILMENT
+    # --------------------------------------------------------
 
     elif (
         entailment >= 0.70
@@ -559,18 +561,18 @@ def verify(
         relation = "SUPPORTED"
 
 
-    elif (
-        semantic_support
-        and contradiction < 0.20
-    ):
+    # --------------------------------------------------------
+    # 4. STRONG SEMANTIC PARAPHRASE
+    # --------------------------------------------------------
+
+    elif semantic_support:
 
         relation = "SUPPORTED"
 
 
-    elif strong_claim == 1:
-
-        relation = "INSUFFICIENT"
-
+    # --------------------------------------------------------
+    # 5. OTHERWISE INSUFFICIENT
+    # --------------------------------------------------------
 
     else:
 
@@ -601,16 +603,15 @@ def verify(
             semantic_similarity
         ) * 100
 
+
     elif relation == "CONTRADICTED":
 
         confidence = contradiction * 100
 
+
     else:
 
-        confidence = max(
-            neutral * 100,
-            strong_claim * 80
-        )
+        confidence = neutral * 100
 
 
     confidence = max(
@@ -629,11 +630,13 @@ def verify(
             "The answer is supported by the provided evidence."
         )
 
+
     elif relation == "CONTRADICTED":
 
         explanation = (
             "The answer conflicts with the provided evidence."
         )
+
 
     else:
 
@@ -676,7 +679,7 @@ def verify(
 
 
 # ============================================================
-# COMMAND LINE INTERFACE
+# COMMAND LINE TEST
 # ============================================================
 
 if __name__ == "__main__":
